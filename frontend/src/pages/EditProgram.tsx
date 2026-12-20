@@ -88,6 +88,7 @@ type ProgramUpdatePayload = {
   earlyBirdDeadline?: string;
   mentors?: ProgramMentorPayload[];
   programRoles?: ProgramRoles;
+  classRepTransfer?: { fromRoleId: string; toRoleId: string };
   // Pricing fields
   fullPriceTicket: number;
   classRepDiscount?: number;
@@ -150,6 +151,7 @@ export default function EditProgram() {
   const [confirmationStep, setConfirmationStep] = useState(1);
   const [pendingFormData, setPendingFormData] =
     useState<ProgramFormData | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   // Store original pricing values to detect changes
   const [originalPricing, setOriginalPricing] = useState<{
@@ -168,7 +170,8 @@ export default function EditProgram() {
   // Store original program data including mentors to check permissions
   const [programMentorIds, setProgramMentorIds] = useState<string[]>([]);
   // Track if current user is the program creator
-  const [isCreator, setIsCreator] = useState(false);
+  const [creatorId, setCreatorId] = useState<string>();
+  const isCreator = !!currentUser?.id && currentUser.id === creatorId;
   // Track if current user is a class rep of this program
   const [isClassRep, setIsClassRep] = useState(false);
 
@@ -287,41 +290,18 @@ export default function EditProgram() {
   // Custom isDirty that includes mentor changes
   const customIsDirty = isDirty || mentorsChanged || communityDraftDirty;
 
-  // Check if pricing has changed
-  const hasPricingChanges = useMemo(() => {
-    const currentIsFree = isFreeProgram === "true";
-    // Convert current dollar values to cents for comparison
-    const currentFullPrice = Math.round((fullPrice ?? 0) * 100);
-    const currentProgramRoles = buildProgramRolesPayload({
-      teacherRoleName: watch("teacherRoleName"),
-      studentRoles: watch("studentRoles"),
-    });
-    const currentClassRep =
-      currentProgramRoles.studentRoles.find((role) => role.discountEligible)
-        ?.discountAmount ?? 0;
-    const currentEarlyBird = Math.round((earlyBirdDiscountValue ?? 0) * 100);
-    const currentDeadline = earlyBirdDeadline ?? "";
-
-    return (
-      originalPricing.isFree !== currentIsFree ||
-      originalPricing.fullPriceTicket !== currentFullPrice ||
-      originalPricing.classRepDiscount !== currentClassRep ||
-      originalPricing.earlyBirdDiscount !== currentEarlyBird ||
-      originalPricing.earlyBirdDeadline !== currentDeadline ||
-      JSON.stringify(originalPricing.programRoles) !==
-        JSON.stringify(currentProgramRoles)
-    );
-  }, [
-    originalPricing,
-    isFreeProgram,
-    fullPrice,
-    watch,
-    earlyBirdDiscountValue,
-    earlyBirdDeadline,
-  ]);
-
-  // Handle form submission with pricing confirmation
+  // Compare the submitted snapshot, including role-only changes.
   const handleFormSubmit = (data: ProgramFormData) => {
+    setUpdateError(null);
+    const roles = buildProgramRolesPayload(data);
+    const hasPricingChanges =
+      originalPricing.isFree !== (data.isFree === "true") ||
+      originalPricing.fullPriceTicket !==
+        Math.round((data.fullPriceTicket ?? 0) * 100) ||
+      originalPricing.earlyBirdDiscount !==
+        Math.round((data.earlyBirdDiscount ?? 0) * 100) ||
+      originalPricing.earlyBirdDeadline !== (data.earlyBirdDeadline ?? "") ||
+      JSON.stringify(originalPricing.programRoles) !== JSON.stringify(roles);
     if (hasPricingChanges) {
       // Show confirmation modal for pricing changes
       setPendingFormData(data);
@@ -333,6 +313,30 @@ export default function EditProgram() {
     }
   };
 
+  const isAdmin =
+    currentUser?.role === "Super Admin" ||
+    currentUser?.role === "Administrator";
+  const pendingRoles = pendingFormData
+    ? buildProgramRolesPayload(pendingFormData)
+    : undefined;
+  const source = originalPricing.programRoles?.studentRoles.find(
+    (role) => role.discountEligible,
+  );
+  const target = pendingRoles?.studentRoles.find(
+    (role) => !role.discountEligible,
+  );
+  const classRepTransfer =
+    (isAdmin || isCreator) &&
+    source &&
+    (source.id === "classRep" || source.id === "class-rep") &&
+    target &&
+    !pendingRoles?.studentRoles.some((role) => role.id === source.id) &&
+    originalPricing.programRoles?.studentRoles.some(
+      (role) => role.id === target.id && !role.discountEligible,
+    )
+      ? { source, target }
+      : undefined;
+
   // Handle confirmation step progression
   const handleConfirmationNext = () => {
     if (confirmationStep === 1) {
@@ -341,7 +345,14 @@ export default function EditProgram() {
       // Final confirmation, proceed with submission
       setShowConfirmation(false);
       if (pendingFormData) {
-        handleActualSubmit(pendingFormData);
+        handleActualSubmit(
+          pendingFormData,
+          classRepTransfer && {
+            fromRoleId: classRepTransfer.source.id,
+            toRoleId: classRepTransfer.target.id,
+          },
+        );
+        setPendingFormData(null);
       }
     }
   };
@@ -364,6 +375,7 @@ export default function EditProgram() {
         setLoading(true);
         const program = (await programService.getById(id)) as {
           title?: string;
+          createdBy?: string;
           programType?: ProgramType;
           hostedBy?: string;
           period?: {
@@ -417,6 +429,7 @@ export default function EditProgram() {
         };
 
         // Pre-fill form with existing data
+        setCreatorId(program.createdBy);
         setValue("title", program.title || "");
         setValue("programType", program.programType || "");
         setValue("hostedBy", program.hostedBy || "@Cloud Marketplace Ministry");
@@ -599,7 +612,7 @@ export default function EditProgram() {
     return () => controller.abort();
   }, [communityReadable, communityReloadSequence, id]);
 
-  // Check if current user is the program creator
+  // Check for access granted by a Class Representative enrollment
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
@@ -607,7 +620,6 @@ export default function EditProgram() {
       try {
         const result = await purchaseService.checkProgramAccess(id);
         if (cancelled) return;
-        setIsCreator(result.reason === "creator");
         setIsClassRep(result.reason === "class_rep");
       } catch (error) {
         console.error("Failed to check program access:", error);
@@ -623,7 +635,10 @@ export default function EditProgram() {
     setMentors(newMentors);
   };
 
-  const handleActualSubmit = async (data: ProgramFormData) => {
+  const handleActualSubmit = async (
+    data: ProgramFormData,
+    transfer?: ProgramUpdatePayload["classRepTransfer"],
+  ) => {
     if (!id) return;
     if (runtimeConfigStatus !== "ready") return;
     if (communitySettingsUnavailable) {
@@ -715,6 +730,7 @@ export default function EditProgram() {
         meetingId: data.meetingId,
         passcode: data.passcode,
         programRoles,
+        ...(transfer && { classRepTransfer: transfer }),
         isFree: data.isFree === "true",
         earlyBirdDeadline: data.earlyBirdDeadline
           ? data.earlyBirdDeadline
@@ -792,8 +808,11 @@ export default function EditProgram() {
       navigate(`/dashboard/programs/${id}`);
     } catch (error) {
       console.error("Error updating program:", error);
-      // TODO: Show user-friendly error message
-      alert("Failed to update program. Please try again.");
+      setUpdateError(
+        error instanceof Error
+          ? error.message
+          : "Failed to update program. Please try again.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -805,9 +824,6 @@ export default function EditProgram() {
 
   // Check if user needs the restricted access overlay
   // Allow Super Admin, Administrator, program mentors, class reps, and program creator to edit
-  const isAdmin =
-    currentUser?.role === "Super Admin" ||
-    currentUser?.role === "Administrator";
   const isMentor = currentUser?.id && programMentorIds.includes(currentUser.id);
   const shouldShowRestrictedOverlay =
     !isAdmin && !isMentor && !isClassRep && !isCreator;
@@ -917,6 +933,15 @@ export default function EditProgram() {
             />
           </div>
 
+          {updateError && (
+            <p
+              role="alert"
+              className="rounded-md bg-red-50 p-3 text-sm text-red-800"
+            >
+              {updateError}
+            </p>
+          )}
+
           {/* Form Actions */}
           <div className="flex flex-col sm:flex-row gap-3 sm:justify-end pt-6">
             <button
@@ -958,10 +983,8 @@ export default function EditProgram() {
         }
         currentEarlyBirdDiscount={earlyBirdDiscountValue}
         currentEarlyBirdDeadline={earlyBirdDeadline}
-        currentProgramRoles={buildProgramRolesPayload({
-          teacherRoleName: watch("teacherRoleName"),
-          studentRoles: watch("studentRoles"),
-        })}
+        currentProgramRoles={pendingRoles}
+        classRepTransfer={classRepTransfer}
         onNext={handleConfirmationNext}
         onCancel={handleConfirmationCancel}
       />

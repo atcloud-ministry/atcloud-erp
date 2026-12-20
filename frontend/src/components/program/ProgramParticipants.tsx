@@ -24,7 +24,7 @@ interface AdminEnrollmentPromptProps {
   onEnroll: (enrollAs: "mentee" | "classRep") => void;
   isLoading: boolean;
   defaultRoleName: string;
-  discountRoleName: string;
+  discountRoleName?: string;
 }
 
 function AdminEnrollmentPrompt({
@@ -46,13 +46,15 @@ function AdminEnrollmentPrompt({
         >
           {isLoading ? "Enrolling..." : `Enroll as ${defaultRoleName}`}
         </button>
-        <button
-          onClick={() => onEnroll("classRep")}
-          disabled={isLoading}
-          className="flex-1 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 transition-colors disabled:bg-purple-400"
-        >
-          {isLoading ? "Enrolling..." : `Enroll as ${discountRoleName}`}
-        </button>
+        {discountRoleName && (
+          <button
+            onClick={() => onEnroll("classRep")}
+            disabled={isLoading}
+            className="flex-1 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 transition-colors disabled:bg-purple-400"
+          >
+            {isLoading ? "Enrolling..." : `Enroll as ${discountRoleName}`}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -391,7 +393,7 @@ export function ProgramParticipants({
               onEnroll={handleEnroll}
               isLoading={enrolling}
               defaultRoleName={defaultRoleName}
-              discountRoleName={discountRoleName}
+              discountRoleName={program.programRoles ? discountRole?.name : discountRoleName}
             />
           )}
 

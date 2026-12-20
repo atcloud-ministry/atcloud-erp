@@ -138,7 +138,11 @@ describe("PurchaseReceipt Component", () => {
     expect(screen.getByText("Leadership Training")).toBeInTheDocument();
   });
 
-  it("displays pricing breakdown with discounts", async () => {
+  it.each([true, false])("shows discounts with isClassRep=%s", async (isClassRep) => {
+    mockPurchaseService.getPurchaseReceipt.mockResolvedValue({
+      ...mockReceipt,
+      isClassRep,
+    });
     const { default: PurchaseReceipt } = await import(
       "../../pages/PurchaseReceipt"
     );

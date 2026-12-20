@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import mongoose from "mongoose";
 import { Program } from "../../models";
+import { getDiscountStudentRole, normalizeProgramRoles } from "../../utils/programRoles";
 import AuditLog from "../../models/AuditLog";
 import { programMembershipMutationSyncTrigger } from "../../services/programs/ProgramMembershipMutationSyncTrigger";
 
@@ -54,6 +55,17 @@ export default class AdminEnrollController {
       const program = await Program.findById(id);
       if (!program) {
         res.status(404).json({ success: false, message: "Program not found." });
+        return;
+      }
+
+      if (
+        enrollAs === "classRep" &&
+        !getDiscountStudentRole(normalizeProgramRoles(program))
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "This program no longer offers a Class Representative role.",
+        });
         return;
       }
 
