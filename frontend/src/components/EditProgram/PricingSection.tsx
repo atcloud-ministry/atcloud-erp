@@ -28,6 +28,7 @@ interface ProgramFormData {
   teacherRoleName?: string;
   studentRoles?: ProgramStudentRoleForm[];
   isFree?: string;
+  earlyBirdEnabled?: boolean;
   earlyBirdDeadline?: string;
   fullPriceTicket: number | undefined;
   classRepDiscount?: number | undefined;
@@ -50,8 +51,8 @@ export default function PricingSection({
 }: PricingSectionProps) {
   const isFreeProgram = watch("isFree");
   const fullPrice = watch("fullPriceTicket");
-  const earlyBirdDiscountValue = watch("earlyBirdDiscount");
-  const earlyBirdDeadline = watch("earlyBirdDeadline");
+  const earlyBirdEnabled = watch("earlyBirdEnabled");
+  const earlyBirdDiscountValue = earlyBirdEnabled ? watch("earlyBirdDiscount") : 0;
   const studentRoles =
     watch("studentRoles") && watch("studentRoles")!.length > 0
       ? watch("studentRoles")!
@@ -190,8 +191,8 @@ export default function PricingSection({
       {isFreeProgram === "false" && (
         <>
           <p className="text-xs text-gray-600 mb-3">
-            Enter dollar amounts (e.g., 19.99 or 20). Discounts reduce the full
-            price. Combined discounts cannot exceed the full price.
+            Enter dollar amounts (e.g., 19.99 or 20). Each discount must be
+            no more than the full price.
           </p>
 
           {/* Row 1: Full Price Ticket */}
@@ -335,84 +336,81 @@ export default function PricingSection({
             </div>
           )}
 
-          {/* Row 3: Early Bird Discount + Early Bird Deadline */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label
-                htmlFor="earlyBirdDiscount"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Early Bird Discount
-              </label>
-              <div className="relative">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500 pointer-events-none">
-                  $
-                </span>
-                <input
-                  id="earlyBirdDiscount"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={100000}
-                  step={0.01}
-                  {...register("earlyBirdDiscount", {
-                    valueAsNumber: true,
-                    min: { value: 0, message: "Must be ≥ $0" },
-                    max: { value: 100000, message: "Must be ≤ $100,000" },
-                  })}
-                  className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              {errors.earlyBirdDiscount && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.earlyBirdDiscount.message}
-                </p>
-              )}
-            </div>
-            <div>
-              <label
-                htmlFor="earlyBirdDeadline"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Early Bird Deadline{" "}
-                {Number(earlyBirdDiscountValue) > 0 && (
-                  <span className="text-red-500">*</span>
+          <label className="mb-3 flex items-center gap-2 text-sm font-medium text-gray-700">
+            <input
+              type="checkbox"
+              {...register("earlyBirdEnabled")}
+              className="h-4 w-4 rounded border-gray-300 text-blue-600"
+            />
+            Offer Early Bird pricing (optional)
+          </label>
+          {earlyBirdEnabled && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="earlyBirdDiscount"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Early Bird Discount <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500 pointer-events-none">
+                    $
+                  </span>
+                  <input
+                    id="earlyBirdDiscount"
+                    type="number"
+                    inputMode="decimal"
+                    min={0.01}
+                    step={0.01}
+                    {...register("earlyBirdDiscount", {
+                      valueAsNumber: true,
+                      required: "Enter an Early Bird discount.",
+                      min: { value: 0.01, message: "Enter at least $0.01." },
+                      max: { value: fullPrice || 0, message: "Discount cannot exceed the full price." },
+                    })}
+                    className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                {errors.earlyBirdDiscount && (
+                  <p className="mt-1 text-sm text-red-500">
+                    {errors.earlyBirdDiscount.message}
+                  </p>
                 )}
-              </label>
-              <input
-                id="earlyBirdDeadline"
-                type="date"
-                {...register("earlyBirdDeadline", {
-                  validate: (v) => {
-                    if (!v) return true;
-                    if (!/^\d{4}-\d{2}-\d{2}$/.test(v))
-                      return "Use format YYYY-MM-DD";
-                    const d = new Date(v + "T00:00:00");
-                    return !isNaN(d.getTime()) || "Invalid date";
-                  },
-                })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              {errors.earlyBirdDeadline && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.earlyBirdDeadline.message as string}
+              </div>
+              <div>
+                <label
+                  htmlFor="earlyBirdDeadline"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Early Bird Deadline <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="earlyBirdDeadline"
+                  type="date"
+                  {...register("earlyBirdDeadline", {
+                    required: "Enter an Early Bird deadline.",
+                    validate: (v) => {
+                      if (!v) return false;
+                      if (!/^\d{4}-\d{2}-\d{2}$/.test(v))
+                        return "Use format YYYY-MM-DD";
+                      const d = new Date(v + "T00:00:00");
+                      return !isNaN(d.getTime()) || "Invalid date";
+                    },
+                  })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                {errors.earlyBirdDeadline && (
+                  <p className="mt-1 text-sm text-red-500">
+                    {errors.earlyBirdDeadline.message as string}
+                  </p>
+                )}
+                <p className="mt-1 text-xs text-gray-500">
+                  Early Bird pricing applies through this date.
                 </p>
-              )}
-              {/* Real-time validation prompt */}
-              {isFreeProgram === "false" && (
-                <p className="mt-1 text-xs text-red-500">
-                  {earlyBirdDiscountValue &&
-                  Number(earlyBirdDiscountValue) > 0 &&
-                  !earlyBirdDeadline
-                    ? "Early Bird Deadline is required"
-                    : ""}
-                </p>
-              )}
-              <p className="mt-1 text-xs text-gray-500">
-                If set, Early Bird pricing applies until this date.
-              </p>
+              </div>
             </div>
-          </div>
+          )}
           {(() => {
             const full = Number(fullPrice || 0) * 100;
             const largestRoleDiscount = Math.max(
@@ -426,8 +424,7 @@ export default function PricingSection({
               largestRoleDiscount > full || early > full;
             return singleDiscountTooLarge ? (
               <p className="mt-2 text-sm text-red-500">
-                Individual discounts cannot exceed the full price. The student
-                role discount and Early Bird are mutually exclusive.
+                Individual discounts cannot exceed the full price.
               </p>
             ) : null;
           })()}
@@ -444,7 +441,9 @@ export default function PricingSection({
                   label: role.name || "Discount Role",
                   value: clamp(full - Number(role.discountAmount || 0) * 100),
                 })),
-                { label: "Early Bird", value: clamp(full - early) },
+                ...(early > 0
+                  ? [{ label: "Early Bird", value: clamp(full - early) }]
+                  : []),
               ];
               return (
                 <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -463,9 +462,9 @@ export default function PricingSection({
               );
             })()}
             <p className="text-xs text-gray-500 mt-2" aria-live="polite">
-              Student role and Early Bird discounts are mutually exclusive.
-              Examples are illustrative. Final pricing is validated on the
-              server.
+              {earlyBirdEnabled && discountRoles.length > 0 &&
+                "Student role and Early Bird discounts are mutually exclusive. "}
+              Final pricing is validated at checkout.
             </p>
           </div>
         </>

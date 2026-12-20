@@ -21,6 +21,7 @@ type ProgramFormData = {
   teacherRoleName?: string;
   studentRoles?: ProgramStudentRoleForm[];
   isFree?: string;
+  earlyBirdEnabled?: boolean;
   earlyBirdDeadline?: string;
   fullPriceTicket: number | undefined;
   classRepDiscount?: number | undefined;
@@ -42,6 +43,7 @@ function PricingSectionHarness({
     defaultValues: {
       isFree: "false",
       fullPriceTicket: 100,
+      earlyBirdEnabled: true,
       earlyBirdDiscount: 10,
       earlyBirdDeadline: "",
       studentRoles,

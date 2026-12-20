@@ -108,7 +108,7 @@ const mockProgram = {
   introduction: "Test introduction",
   flyerUrl: "",
   isFree: false,
-  earlyBirdDeadline: "",
+  earlyBirdDeadline: "2030-01-01T00:00:00.000Z",
   fullPriceTicket: 10000, // in cents ($100.00)
   classRepDiscount: 1000, // in cents ($10.00)
   earlyBirdDiscount: 2000, // in cents ($20.00)
@@ -146,6 +146,32 @@ describe("EditProgram - Pricing Confirmation", () => {
       </NotificationProvider>
     );
   };
+
+  it("turns off an existing offer and explicitly clears its deadline on save", async () => {
+    const { programService } = await import("../../services/api");
+    renderEditProgram();
+    const toggle = await screen.findByRole("checkbox", { name: /offer early bird/i });
+    expect(toggle).toBeChecked();
+    expect(screen.getByLabelText(/early bird discount/i)).toHaveValue(20);
+    expect(screen.getByLabelText(/early bird deadline/i)).toHaveValue("2030-01-01");
+    fireEvent.click(toggle);
+    expect(screen.queryByLabelText(/early bird deadline/i)).toBeNull();
+    expect(screen.queryByText("Early Bird")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Update Program" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Early bird discount: $20.00 → $0.00");
+    expect(dialog).toHaveTextContent("Early bird deadline: 2030-01-01 → None");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /yes, update tuition/i }));
+    await waitFor(() => expect(programService.updateProgram).toHaveBeenCalledWith(
+      "program1",
+      expect.objectContaining({
+        fullPriceTicket: 10000,
+        earlyBirdDiscount: 0,
+        earlyBirdDeadline: null,
+      }),
+    ));
+  });
 
   it("requires confirmation to transfer existing class reps even with no discount", async () => {
     const { programService } = await import("../../services/api");
@@ -385,6 +411,8 @@ describe("EditProgram - Pricing Confirmation", () => {
         "program1",
         expect.objectContaining({
           title: "Updated Test Program",
+          earlyBirdDiscount: 2000,
+          earlyBirdDeadline: "2030-01-01",
         })
       );
     });
