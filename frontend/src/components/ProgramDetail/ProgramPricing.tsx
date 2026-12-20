@@ -153,7 +153,7 @@ export default function ProgramPricing({
         (() => {
           const full = fullPriceTicket ?? pricing?.fullPriceTicket;
           const rep = discountAmount;
-          const early = earlyBirdDiscount ?? pricing?.earlyBirdDiscount;
+          const early = earlyBirdDiscount ?? pricing?.earlyBirdDiscount ?? 0;
           if (full == null) {
             return <p className="text-gray-700">Tuition is being set up.</p>;
           }
@@ -191,32 +191,34 @@ export default function ProgramPricing({
                     </div>
                   )}
                 </div>
-                <div>
-                  <div className="text-sm text-gray-600">
-                    Early Bird Discount
-                  </div>
-                  <div className="font-medium">
-                    {formatCurrency(early ?? 0)}
-                  </div>
-                  {earlyBirdDeadline && (early ?? 0) > 0 && (
-                    <div className="mt-1 text-xs text-gray-500 bg-amber-50 px-2 py-1 rounded border border-amber-200 max-w-fit">
-                      <span className="inline-flex items-center">
-                        <svg
-                          className="w-3 h-3 mr-1 text-amber-600"
-                          fill="currentColor"
-                          viewBox="0 0 20 20"
-                        >
-                          <path
-                            fillRule="evenodd"
-                            d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-                            clipRule="evenodd"
-                          />
-                        </svg>
-                        Valid until {earlyBirdDeadline.split("T")[0]}
-                      </span>
+                {early > 0 && (
+                  <div>
+                    <div className="text-sm text-gray-600">
+                      Early Bird Discount
                     </div>
-                  )}
-                </div>
+                    <div className="font-medium">
+                      {formatCurrency(early)}
+                    </div>
+                    {earlyBirdDeadline && (
+                      <div className="mt-1 text-xs text-gray-500 bg-amber-50 px-2 py-1 rounded border border-amber-200 max-w-fit">
+                        <span className="inline-flex items-center">
+                          <svg
+                            className="w-3 h-3 mr-1 text-amber-600"
+                            fill="currentColor"
+                            viewBox="0 0 20 20"
+                          >
+                            <path
+                              fillRule="evenodd"
+                              d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
+                              clipRule="evenodd"
+                            />
+                          </svg>
+                          Valid until {earlyBirdDeadline.split("T")[0]}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               {/* Early Bird deadline note is now grouped under the Early Bird Discount amount */}
               <div className="border-t pt-3">
@@ -226,11 +228,12 @@ export default function ProgramPricing({
                 {(() => {
                   const f = full || 0;
                   const r = rep ?? 0;
-                  const e = early ?? 0;
                   const clamp = (n: number) => Math.max(0, n);
                   const examples = [
                     { label: "Standard", value: clamp(f) },
-                    { label: "Early Bird", value: clamp(f - e) },
+                    ...(early > 0
+                      ? [{ label: "Early Bird", value: clamp(f - early) }]
+                      : []),
                     { label: discountRoleLabel, value: clamp(f - r) },
                   ];
                   return (
@@ -250,7 +253,8 @@ export default function ProgramPricing({
                   );
                 })()}
                 <p className="text-xs text-gray-500 mt-2" aria-live="polite">
-                  Student role and Early Bird discounts are mutually exclusive.
+                  {early > 0 &&
+                    "Student role and Early Bird discounts are mutually exclusive. "}
                   Final tuition is validated at checkout.
                 </p>
               </div>

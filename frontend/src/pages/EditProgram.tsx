@@ -3,6 +3,7 @@ import { deriveFlyerUrlForUpdate } from "../utils/flyerUrl";
 import { useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { useAuth } from "../hooks/useAuth";
+import { getEarlyBirdPricing, validateProgramPricing } from "../utils/programPricing";
 import { useProgramValidation } from "../hooks/useProgramValidation";
 import ValidationIndicator from "../components/events/ValidationIndicator";
 import PricingSection from "../components/EditProgram/PricingSection";
@@ -58,7 +59,7 @@ interface ProgramFormData {
   studentRoles?: ProgramStudentRoleForm[];
   // Free program toggle
   isFree?: string; // "true" or "false"
-  // Early Bird deadline (optional)
+  earlyBirdEnabled?: boolean;
   earlyBirdDeadline?: string; // YYYY-MM-DD
   // Pricing (Phase 3)
   fullPriceTicket: number | undefined;
@@ -85,7 +86,7 @@ type ProgramUpdatePayload = {
   meetingId?: string;
   passcode?: string;
   isFree?: boolean;
-  earlyBirdDeadline?: string;
+  earlyBirdDeadline: string | null;
   mentors?: ProgramMentorPayload[];
   programRoles?: ProgramRoles;
   classRepTransfer?: { fromRoleId: string; toRoleId: string };
@@ -194,6 +195,7 @@ export default function EditProgram() {
       isFree: "true", // Default to free program
       fullPriceTicket: 0,
       classRepDiscount: 0,
+      earlyBirdEnabled: false,
       earlyBirdDiscount: 0,
       classRepLimit: 0, // 0 means unlimited
       earlyBirdDeadline: "",
@@ -207,34 +209,7 @@ export default function EditProgram() {
 
   // Extract watched values for pricing validation
   const fullPrice = watch("fullPriceTicket");
-  const earlyBirdDiscountValue = watch("earlyBirdDiscount");
-  const earlyBirdDeadline = watch("earlyBirdDeadline");
-
-  // Pricing validation (only when program is not free)
-  const pricingValidation = useMemo(() => {
-    if (isFreeProgram === "true") return { isValid: true, invalidCount: 0 };
-
-    const earlyBirdDiscount = Number(earlyBirdDiscountValue || 0);
-
-    // Validate Full Price Ticket (must be > 0)
-    const isFullPriceValid =
-      fullPrice !== undefined &&
-      fullPrice !== null &&
-      fullPrice > 0 &&
-      fullPrice <= 100000;
-
-    // Validate Early Bird Deadline (required if Early Bird Discount > 0)
-    const isEarlyBirdDeadlineValid =
-      earlyBirdDiscount > 0 ? !!earlyBirdDeadline : true;
-
-    const invalidCount =
-      (isFullPriceValid ? 0 : 1) + (isEarlyBirdDeadlineValid ? 0 : 1);
-
-    return {
-      isValid: isFullPriceValid && isEarlyBirdDeadlineValid,
-      invalidCount,
-    };
-  }, [isFreeProgram, fullPrice, earlyBirdDiscountValue, earlyBirdDeadline]);
+  const pricingValidation = validateProgramPricing(watch());
 
   // Extract validation values for useMemo dependency
   const validationValues = Object.values(validations);
@@ -291,7 +266,8 @@ export default function EditProgram() {
   const customIsDirty = isDirty || mentorsChanged || communityDraftDirty;
 
   // Compare the submitted snapshot, including role-only changes.
-  const handleFormSubmit = (data: ProgramFormData) => {
+  const handleFormSubmit = (form: ProgramFormData) => {
+    const data = { ...form, ...getEarlyBirdPricing(form) };
     setUpdateError(null);
     const roles = buildProgramRolesPayload(data);
     const hasPricingChanges =
@@ -472,6 +448,7 @@ export default function EditProgram() {
         setOriginalFlyerUrl(program.flyerUrl || null);
         // Set isFree based on backend data (convert boolean to string)
         setValue("isFree", (program.isFree ?? false) ? "true" : "false");
+        setValue("earlyBirdEnabled", (program.earlyBirdDiscount ?? 0) > 0);
         if (program.earlyBirdDeadline) {
           // Keep as YYYY-MM-DD for input
           setValue(
@@ -732,9 +709,8 @@ export default function EditProgram() {
         programRoles,
         ...(transfer && { classRepTransfer: transfer }),
         isFree: data.isFree === "true",
-        earlyBirdDeadline: data.earlyBirdDeadline
-          ? data.earlyBirdDeadline
-          : undefined,
+        // Omitting a date on PUT would leave the previous deadline in place.
+        earlyBirdDeadline: data.earlyBirdDeadline || null,
         // Pricing from form - convert dollars to cents
         fullPriceTicket: Number.isFinite(data.fullPriceTicket as number)
           ? Math.round((data.fullPriceTicket as number) * 100)
@@ -981,8 +957,8 @@ export default function EditProgram() {
           watch("studentRoles")?.find((role) => role.discountEligible)
             ?.discountAmount
         }
-        currentEarlyBirdDiscount={earlyBirdDiscountValue}
-        currentEarlyBirdDeadline={earlyBirdDeadline}
+        currentEarlyBirdDiscount={pendingFormData?.earlyBirdDiscount}
+        currentEarlyBirdDeadline={pendingFormData?.earlyBirdDeadline}
         currentProgramRoles={pendingRoles}
         classRepTransfer={classRepTransfer}
         onNext={handleConfirmationNext}

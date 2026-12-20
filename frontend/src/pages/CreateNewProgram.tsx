@@ -15,6 +15,7 @@
 import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { useAuth } from "../hooks/useAuth";
+import { getEarlyBirdPricing, validateProgramPricing } from "../utils/programPricing";
 import { useProgramValidation } from "../hooks/useProgramValidation";
 import { useProgramCreation } from "../hooks/useProgramCreation";
 import ValidationIndicator from "../components/events/ValidationIndicator";
@@ -47,7 +48,7 @@ interface ProgramFormData {
   passcode?: string;
   teacherRoleName?: string;
   studentRoles?: ProgramStudentRoleForm[];
-  // Early Bird deadline (optional)
+  earlyBirdEnabled?: boolean;
   earlyBirdDeadline?: string; // YYYY-MM-DD
   // Free program toggle
   isFree?: string; // Radio buttons return strings
@@ -106,51 +107,17 @@ export default function CreateNewProgram() {
       fullPriceTicket: 0,
       classRepDiscount: 0,
       classRepLimit: 0, // 0 means unlimited
+      earlyBirdEnabled: false,
       earlyBirdDiscount: 0,
       earlyBirdDeadline: "",
       isFree: "true", // Default to free program
     },
   });
 
-  const isFreeProgram = watch("isFree");
-
   // Real-time validation for program form fields
   const { validations, overallStatus } = useProgramValidation(watch);
 
-  // Watch pricing fields for validation
-  const fullPrice = watch("fullPriceTicket");
-  const earlyBirdDiscountValue = watch("earlyBirdDiscount");
-  const earlyBirdDeadline = watch("earlyBirdDeadline");
-
-  /**
-   * Pricing validation logic
-   * Only validates when program is paid (isFree === "false")
-   * Ensures full price is set and early bird deadline is provided if discount exists
-   */
-  const pricingValidation = useMemo(() => {
-    if (isFreeProgram === "true") return { isValid: true, invalidCount: 0 };
-
-    const earlyBirdDiscount = Number(earlyBirdDiscountValue || 0);
-
-    // Validate Full Price Ticket (must be > 0)
-    const isFullPriceValid =
-      fullPrice !== undefined &&
-      fullPrice !== null &&
-      fullPrice > 0 &&
-      fullPrice <= 100000;
-
-    // Validate Early Bird Deadline (required if Early Bird Discount > 0)
-    const isEarlyBirdDeadlineValid =
-      earlyBirdDiscount > 0 ? !!earlyBirdDeadline : true;
-
-    const invalidCount =
-      (isFullPriceValid ? 0 : 1) + (isEarlyBirdDeadlineValid ? 0 : 1);
-
-    return {
-      isValid: isFullPriceValid && isEarlyBirdDeadlineValid,
-      invalidCount,
-    };
-  }, [isFreeProgram, fullPrice, earlyBirdDiscountValue, earlyBirdDeadline]);
+  const pricingValidation = validateProgramPricing(watch());
 
   /**
    * Combined validation status
@@ -184,7 +151,7 @@ export default function CreateNewProgram() {
 
   // Submit form data to useProgramCreation hook
   const onSubmit = async (data: ProgramFormData) => {
-    await createProgram(data, mentors);
+    await createProgram({ ...data, ...getEarlyBirdPricing(data) }, mentors);
   };
 
   // Cancel and navigate back to programs list
