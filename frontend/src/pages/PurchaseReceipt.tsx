@@ -382,7 +382,7 @@ export default function PurchaseReceipt() {
                   </td>
                 </tr>
 
-                {receipt.isClassRep && receipt.classRepDiscount > 0 && (
+                {receipt.classRepDiscount > 0 && (
                   <tr>
                     <td className="py-3 text-gray-900">
                       <div className="flex items-center">

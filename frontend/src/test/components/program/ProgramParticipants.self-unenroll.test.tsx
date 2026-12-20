@@ -109,6 +109,44 @@ describe("ProgramParticipants self unenroll", () => {
     });
   });
 
+  it("hides the Class Representative enrollment option after role removal", async () => {
+    mockCurrentUser.role = "Administrator";
+    vi.mocked(programService.getParticipants).mockResolvedValue({
+      classReps: [],
+      mentees: [],
+    });
+    render(
+      <MemoryRouter>
+        <ProgramParticipants
+          programId="program-1"
+          program={{
+            id: "program-1",
+            mentors: [],
+            programRoles: {
+              teacherRoleName: "Mentor",
+              studentRoles: [
+                {
+                  id: "mentee",
+                  name: "Mentee",
+                  discountEligible: false,
+                  discountAmount: 0,
+                  count: 0,
+                  limit: 0,
+                },
+              ],
+            },
+          }}
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Enroll as Mentee" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /enroll as class representative/i }),
+    ).toBeNull();
+  });
+
   it("refreshes Program-dependent UI after an administrator enrolls", async () => {
     mockCurrentUser.role = "Administrator";
     (programService.getParticipants as any).mockResolvedValue({

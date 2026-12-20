@@ -11,6 +11,11 @@ import {
   preserveProgramRoleCounts,
   selectMutableProgramFields,
 } from "../../services/ProgramPayloadService";
+import { saveWithClassRepTransfer } from "../../services/programs/ProgramClassRepTransferService";
+import {
+  getDiscountStudentRole,
+  normalizeProgramRoles,
+} from "../../utils/programRoles";
 import { socketService } from "../../services/infrastructure/SocketService";
 import { programMembershipMutationSyncTrigger } from "../../services/programs/ProgramMembershipMutationSyncTrigger";
 
@@ -102,26 +107,80 @@ export default class UpdateController {
         );
         payload.mentors = resolvedMentors;
       }
-      if (Object.prototype.hasOwnProperty.call(payload, "programRoles")) {
-        const purchasedRoleIds = await Purchase.distinct("studentRoleId", {
-          purchaseType: "program",
-          programId: program._id,
-          status: "completed",
-          unenrolledAt: { $exists: false },
-          studentRoleId: { $type: "string" },
-        });
-        payload.programRoles = preserveProgramRoleCounts(
+      let updated;
+      const disconnectedUsers = new Set(removedMentorIds);
+      if (req.body?.classRepTransfer !== undefined) {
+        if (!isAdmin && !isCreator) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Only an administrator or the program creator can transfer Class Representatives.",
+          });
+          return;
+        }
+        const result = await saveWithClassRepTransfer(
           program,
-          payload.programRoles,
-          new Set(
+          payload,
+          req.body.classRepTransfer,
+        );
+        updated = result.updated;
+        result.affectedUsers.forEach((id) => disconnectedUsers.add(id));
+      } else {
+        if (Object.prototype.hasOwnProperty.call(payload, "programRoles")) {
+          const purchasedRoleIds = await Purchase.distinct("studentRoleId", {
+            purchaseType: "program",
+            programId: program._id,
+            status: "completed",
+            unenrolledAt: { $exists: false },
+            studentRoleId: { $type: "string" },
+          });
+          const occupied = new Set(
             purchasedRoleIds.filter(
               (roleId): roleId is string => typeof roleId === "string",
             ),
-          ),
-        );
+          );
+          const current = normalizeProgramRoles(program);
+          const classRep = getDiscountStudentRole(current);
+          if (classRep && program.adminEnrollments?.classReps?.length) {
+            occupied.add(classRep.id);
+          }
+          const roles = preserveProgramRoleCounts(
+            program,
+            payload.programRoles,
+            occupied,
+          );
+          // Unlimited slots can have a zero counter, including legacy purchases
+          // without an explicit role ID and checkouts that have not settled yet.
+          if (
+            classRep &&
+            !roles.studentRoles.some(
+              (role) => role.id === classRep.id && role.discountEligible,
+            ) &&
+            (await Purchase.exists({
+              purchaseType: "program",
+              programId: program._id,
+              status: { $in: ["completed", "pending"] },
+              unenrolledAt: { $exists: false },
+              $or: [
+                { studentRoleId: classRep.id },
+                {
+                  isClassRep: true,
+                  studentRoleId: {
+                    $nin: current.studentRoles.map((role) => role.id),
+                  },
+                },
+              ],
+            }))
+          ) {
+            throw new ProgramRoleInUseError(
+              "An administrator or the creator must review existing Class Representative enrollments before removing this role.",
+            );
+          }
+          payload.programRoles = roles;
+        }
+        program.set(payload);
+        updated = await program.save();
       }
-      program.set(payload);
-      const updated = await program.save();
       programMembershipMutationSyncTrigger.programAssignmentsChanged(
         String(updated._id),
         {
@@ -134,8 +193,8 @@ export default class UpdateController {
           correlationId: req.correlationId,
         },
       );
-      removedMentorIds.forEach((mentorId) => {
-        socketService.disconnectUser(mentorId);
+      disconnectedUsers.forEach((userId) => {
+        socketService.disconnectUser(userId);
       });
       res.status(200).json({ success: true, data: updated });
     } catch (error) {
