@@ -7,6 +7,20 @@ describe("ProgramPricing enrollment window", () => {
     vi.useRealTimers();
   });
 
+  it("omits the Early Bird price and example when no discount is offered", () => {
+    render(
+      <ProgramPricing
+        fullPriceTicket={10000}
+        earlyBirdDiscount={0}
+        hasAccess={false}
+        accessReason="not_purchased"
+        onEnrollClick={vi.fn()}
+      />
+    );
+    expect(screen.getByText("Standard")).toBeInTheDocument();
+    expect(screen.queryByText(/early bird/i)).toBeNull();
+  });
+
   it("disables enrollment after the program end month has finished", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2025, 1, 1, 0, 0, 0, 0));

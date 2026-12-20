@@ -271,6 +271,39 @@ describe("Programs Creation API Integration Tests", () => {
         expect(response.body.data.fullPriceTicket).toBe(0);
       });
 
+      it("allows a paid program to start without Early Bird and later clear both fields", async () => {
+        const created = await request(app)
+          .post("/api/programs")
+          .set("Authorization", `Bearer ${adminToken}`)
+          .send({
+            title: "Optional Early Bird",
+            programType: "Effective Communication Workshops",
+            fullPriceTicket: 5000,
+          })
+          .expect(201);
+        expect(created.body.data.earlyBirdDiscount).toBe(0);
+        expect(created.body.data.earlyBirdDeadline).toBeUndefined();
+
+        const path = `/api/programs/${created.body.data.id}`;
+        const enabled = await request(app)
+          .put(path)
+          .set("Authorization", `Bearer ${adminToken}`)
+          .send({ earlyBirdDiscount: 1000, earlyBirdDeadline: "2030-01-01" })
+          .expect(200);
+        expect(enabled.body.data.earlyBirdDiscount).toBe(1000);
+        expect(enabled.body.data.earlyBirdDeadline).toContain("2030-01-01");
+
+        await request(app)
+          .put(path)
+          .set("Authorization", `Bearer ${adminToken}`)
+          .send({ earlyBirdDiscount: 0, earlyBirdDeadline: null })
+          .expect(200);
+        const saved = await Program.findById(created.body.data.id);
+        expect(saved.earlyBirdDiscount).toBe(0);
+        expect(saved.earlyBirdDeadline).toBeNull();
+        expect(saved.fullPriceTicket).toBe(5000);
+      });
+
       it("should create paid program with pricing details", async () => {
         const response = await request(app)
           .post("/api/programs")
