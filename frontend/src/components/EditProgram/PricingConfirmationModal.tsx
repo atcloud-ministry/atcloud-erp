@@ -24,6 +24,7 @@ interface PricingConfirmationModalProps {
   currentEarlyBirdDiscount: number | undefined;
   currentEarlyBirdDeadline?: string;
   currentProgramRoles?: ProgramRoles;
+  classRepTransfer?: { source: { name: string }; target: { name: string } };
   onNext: () => void;
   onCancel: () => void;
 }
@@ -39,6 +40,7 @@ export default function PricingConfirmationModal({
   currentEarlyBirdDiscount,
   currentEarlyBirdDeadline,
   currentProgramRoles,
+  classRepTransfer,
   onNext,
   onCancel,
 }: PricingConfirmationModalProps) {
@@ -59,6 +61,15 @@ export default function PricingConfirmationModal({
   }, [dialogRef, show, step]);
 
   if (!show) return null;
+
+  const transferNotice = classRepTransfer && (
+    <p className="mt-3 text-sm font-medium text-red-800">
+      Removing {classRepTransfer.source.name} will move everyone enrolled in
+      this role to {classRepTransfer.target.name}. They will lose Class
+      Representative permissions. Existing payments and discounts will stay
+      unchanged.
+    </p>
+  );
 
   return createPortal(
     <div className="fixed inset-0 z-50 overflow-y-auto">
@@ -107,14 +118,15 @@ export default function PricingConfirmationModal({
                     id="pricing-confirmation-title"
                     className="text-lg leading-6 font-medium text-gray-900"
                   >
-                    Tuition Changes Detected
+                    {classRepTransfer ? "Review Class Representative Removal" : "Tuition Changes Detected"}
                   </h3>
                   <div className="mt-2">
                     <p className="text-sm text-gray-700" id={descriptionId}>
-                      You have made changes to the program's tuition section.
-                      This will affect how participants are charged for this
-                      program.
+                      {classRepTransfer
+                        ? "Review the enrollment changes before saving this program."
+                        : "You have made changes to the program's tuition section. This will affect how participants are charged for this program."}
                     </p>
+                    {transferNotice}
                     <div className="mt-3 p-3 bg-gray-50 rounded-md">
                       <h4 className="text-sm font-medium text-gray-900 mb-2">
                         Changes detected:
@@ -226,15 +238,17 @@ export default function PricingConfirmationModal({
                   </h3>
                   <div className="mt-2">
                     <p className="text-sm text-gray-700" id={descriptionId}>
-                      Are you absolutely sure you want to update the tuition for
-                      this program? This action cannot be undone and will
-                      immediately affect all future registrations.
+                      {classRepTransfer
+                        ? "Remove this role and transfer its current students?"
+                        : "Are you absolutely sure you want to update the tuition for this program? This action cannot be undone and will immediately affect all future registrations."}
                     </p>
-                    <div className="mt-3 p-3 bg-red-50 rounded-md">
-                      <p className="text-sm font-medium text-red-800">
-                        ⚠️ This will change how participants are charged
-                      </p>
-                    </div>
+                    {transferNotice ?? (
+                      <div className="mt-3 p-3 bg-red-50 rounded-md">
+                        <p className="text-sm font-medium text-red-800">
+                          ⚠️ This will change how participants are charged
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -245,7 +259,11 @@ export default function PricingConfirmationModal({
                   onClick={onNext}
                   disabled={isSubmitting}
                 >
-                  {isSubmitting ? "Updating..." : "Yes, Update Tuition"}
+                  {isSubmitting
+                    ? "Updating..."
+                    : classRepTransfer
+                      ? "Transfer Students and Update Program"
+                      : "Yes, Update Tuition"}
                 </button>
                 <button
                   type="button"

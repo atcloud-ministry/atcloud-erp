@@ -147,6 +147,59 @@ describe("EditProgram - Pricing Confirmation", () => {
     );
   };
 
+  it("requires confirmation to transfer existing class reps even with no discount", async () => {
+    const { programService } = await import("../../services/api");
+    vi.mocked(programService.getById).mockResolvedValue({
+      ...mockProgram,
+      classRepDiscount: 0,
+      classRepCount: 0,
+    });
+    renderEditProgram();
+    await screen.findByDisplayValue("Class Representative");
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Update Program" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      /move everyone enrolled in this role to Mentee/,
+    );
+    expect(dialog).toHaveTextContent(/lose Class Representative permissions/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(dialog).toHaveTextContent(
+      /payments and discounts will stay unchanged/,
+    );
+    expect(programService.updateProgram).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /transfer students/i }),
+    );
+    await waitFor(() =>
+      expect(programService.updateProgram).toHaveBeenCalledWith(
+        "program1",
+        expect.objectContaining({
+          programRoles: expect.objectContaining({
+            studentRoles: [expect.objectContaining({ id: "mentee" })],
+          }),
+          classRepTransfer: { fromRoleId: "classRep", toRoleId: "mentee" },
+        }),
+      ),
+    );
+  });
+
+  it("keeps edits visible and explains a rejected transfer", async () => {
+    const { programService } = await import("../../services/api");
+    vi.mocked(programService.updateProgram).mockRejectedValueOnce(
+      new Error("A Class Representative payment is pending."),
+    );
+    renderEditProgram();
+    await screen.findByDisplayValue("Class Representative");
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Update Program" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: /transfer students/i }));
+    expect(await screen.findByText(/payment is pending/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Mentee")).toBeInTheDocument();
+  });
+
   it("shows confirmation modal when pricing changes are detected", async () => {
     renderEditProgram();
 

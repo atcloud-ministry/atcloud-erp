@@ -1,5 +1,6 @@
 import {
   normalizeProgramRoles,
+  type NormalizedProgramRoles,
   type ProgramRoleSource,
 } from "../utils/programRoles";
 
@@ -40,7 +41,7 @@ export function selectMutableProgramFields(
   return selected;
 }
 
-function normalizeSubmittedProgramRoles(submittedProgramRoles: unknown) {
+export function normalizeSubmittedProgramRoles(submittedProgramRoles: unknown) {
   if (
     !submittedProgramRoles ||
     typeof submittedProgramRoles !== "object" ||
@@ -100,7 +101,8 @@ export function preserveProgramRoleCounts(
   program: ProgramRoleSource,
   submittedProgramRoles: unknown,
   purchasedRoleIds: ReadonlySet<string> = new Set(),
-): unknown {
+  transferredRoleId?: string,
+): NormalizedProgramRoles {
   const normalizedSubmitted = normalizeSubmittedProgramRoles(
     submittedProgramRoles,
   );
@@ -114,7 +116,14 @@ export function preserveProgramRoleCounts(
   );
 
   for (const currentRole of currentRoles) {
-    if (currentRole.count <= 0 && !purchasedRoleIds.has(currentRole.id)) {
+    // Only the transactional transfer path can release a removed role's counter.
+    const transferred =
+      currentRole.id === transferredRoleId &&
+      !submittedById.has(currentRole.id);
+    if (
+      (transferred || currentRole.count <= 0) &&
+      !purchasedRoleIds.has(currentRole.id)
+    ) {
       continue;
     }
     const submittedRole = submittedById.get(currentRole.id);
