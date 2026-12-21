@@ -24,19 +24,29 @@ describe("App routing", () => {
     expect(await screen.findByText("Invalid Access")).toBeInTheDocument();
   });
 
-  it("wires dashboard nested route for programs", async () => {
+  it("loads the program list at the nested dashboard route", async () => {
     localStorage.removeItem("authToken");
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      json: async () => ({ success: true, data: [] }),
-    } as Response);
+    const program = {
+      id: "workshop",
+      title: "Spring Communication Workshop",
+      programType: "Effective Communication Workshops",
+      isFree: true,
+    };
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) =>
+      Response.json({
+        success: true,
+        data: String(url).startsWith(`${API_BASE_URL}/programs?`) ? [program] : [],
+      }),
+    );
 
     renderWithRouter(["/dashboard/programs"]);
+    // The initial heading unmounts while the program list is loading.
     expect(
-      await screen.findByRole("heading", { name: "Other Programs" }),
+      await screen.findByRole("heading", { name: program.title }),
     ).toBeInTheDocument();
-
-    fetchSpy.mockRestore();
+    expect(
+      screen.getByRole("heading", { name: "Other Programs" }),
+    ).toBeInTheDocument();
   });
 
   it("renders login page for /login route", async () => {

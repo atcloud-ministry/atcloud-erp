@@ -135,6 +135,26 @@ async function seed(configuration: FixtureConfiguration): Promise<void> {
     occupation: "Engineer",
   });
 
+  const legacyParticipant = await User.create({
+    username: "e2e_legacy_user",
+    email: "legacy.participant.e2e@example.com",
+    password: configuration.password,
+    firstName: "Legacy",
+    lastName: "Participant",
+    gender: "female",
+    isAtCloudLeader: false,
+    role: "Participant",
+    isActive: true,
+    isVerified: true,
+    emailNotifications: false,
+    hasReceivedWelcomeMessage: true,
+  });
+  // Reproduce a stored pre-registration-profile record without running setters.
+  await User.collection.updateOne(
+    { _id: legacyParticipant._id },
+    { $set: { company: "", occupation: "" } },
+  );
+
   const helper = await User.create({
     username: "e2e_alumni_helper",
     email: "alumni.helper.e2e@example.com",
