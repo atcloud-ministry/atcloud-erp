@@ -38,7 +38,7 @@ describe("apiClient - Production URL Handling", () => {
 
   describe("apiFetch helper", () => {
     beforeEach(() => {
-      globalThis.fetch = vi.fn();
+      vi.stubGlobal("fetch", vi.fn());
     });
 
     it("should use apiUrl for audit-logs endpoint", async () => {
@@ -126,45 +126,27 @@ describe("apiClient - Production URL Handling", () => {
       expect(url).toMatch(/\/api\/public\/short-links\/test-key-123$/);
     });
   });
-  describe("Production environment simulation", () => {
-    it("should document expected production URL behavior", () => {
-      // Note: In real usage, the BASE constant in apiClient.ts is computed at module load time,
-      // so this test documents the expected behavior rather than testing runtime changes
 
-      // Expected behavior in production when VITE_API_URL is set:
-      // Input: VITE_API_URL="https://backend.example.com"
-      // apiUrl("/audit-logs") returns "https://backend.example.com/api/audit-logs"
-      // apiUrl("/public/short-links") returns "https://backend.example.com/api/public/short-links"
+  it.each([
+    ["", "/api"],
+    ["backend.example.com", "https://backend.example.com/api"],
+    ["https://backend.example.com/", "https://backend.example.com/api"],
+    ["https://backend.example.com/api/", "https://backend.example.com/api"],
+  ])("uses the configured API origin %j exactly once", async (origin, base) => {
+    // The base URL is read when the module is first imported.
+    vi.stubEnv("VITE_API_URL", origin);
+    vi.resetModules();
+    const client = await import("../../lib/apiClient");
+    const fetch = vi.fn().mockResolvedValue(new Response());
+    vi.stubGlobal("fetch", fetch);
 
-      // Expected behavior in development when VITE_API_URL is not set:
-      // apiUrl("/audit-logs") returns "/api/audit-logs" (proxied by Vite to backend)
-      // apiUrl("/public/short-links") returns "/api/public/short-links" (proxied by Vite to backend)
-
-      expect(true).toBe(true); // Documentation test
-    });
-  });
-});
-
-describe("Feature-specific URL handling", () => {
-  describe("Audit Logs feature", () => {
-    it("uses apiFetch which internally uses apiUrl", () => {
-      // This documents that AuditLogs.tsx uses:
-      // const response = await apiFetch(`/audit-logs?${params.toString()}`);
-      //
-      // apiFetch internally calls apiUrl() to construct the full URL
-      // This ensures production compatibility
-      expect(true).toBe(true); // Documentation test
-    });
-  });
-
-  describe("Short Links feature", () => {
-    it("uses apiUrl directly in shortLinks.ts service", () => {
-      // This documents that shortLinks.ts uses:
-      // await fetch(apiUrl("/public/short-links"), { ... })
-      // await fetch(apiUrl(`/public/short-links/${key}`), { ... })
-      //
-      // Both use apiUrl() helper to ensure production compatibility
-      expect(true).toBe(true); // Documentation test
-    });
+    expect(client.apiUrl("/public/short-links")).toBe(
+      base + "/public/short-links"
+    );
+    await client.apiFetch("audit-logs?page=1");
+    expect(fetch).toHaveBeenCalledWith(
+      base + "/audit-logs?page=1",
+      expect.any(Object)
+    );
   });
 });

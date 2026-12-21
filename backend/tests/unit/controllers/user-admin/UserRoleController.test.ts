@@ -6,6 +6,7 @@ import UserRoleController from "../../../../src/controllers/user-admin/UserRoleC
 vi.mock("../../../../src/models", () => ({
   User: {
     findById: vi.fn(),
+    findOneAndUpdate: vi.fn(),
   },
 }));
 
@@ -198,7 +199,6 @@ describe("UserRoleController", () => {
         const mockTargetUser = {
           _id: "targetUser123",
           role: "Participant",
-          save: vi.fn(),
         };
         vi.mocked(User.findById).mockResolvedValue(mockTargetUser);
 
@@ -208,6 +208,7 @@ describe("UserRoleController", () => {
         );
 
         expect(statusMock).toHaveBeenCalledWith(403);
+        expect(User.findOneAndUpdate).not.toHaveBeenCalled();
         expect(jsonMock).toHaveBeenCalledWith({
           success: false,
           message: "You cannot promote this user to the specified role.",
@@ -225,7 +226,6 @@ describe("UserRoleController", () => {
         lastName: "User",
         role: "Participant",
         isActive: true,
-        save: vi.fn(),
       });
 
       const mockAdminUser = {
@@ -246,6 +246,10 @@ describe("UserRoleController", () => {
         vi.mocked(RoleUtils.isValidRole).mockReturnValue(true);
         vi.mocked(RoleUtils.canPromoteUser).mockReturnValue(true);
         vi.mocked(RoleUtils.isPromotion).mockReturnValue(true);
+        vi.mocked(User.findOneAndUpdate).mockResolvedValue({
+          ...mockTargetUser,
+          role: "Leader",
+        });
         vi.mocked(User.findById).mockImplementation((id) => {
           if (id === "targetUser123")
             return Promise.resolve(mockTargetUser) as any;
@@ -267,8 +271,11 @@ describe("UserRoleController", () => {
           mockRes as Response
         );
 
-        expect(mockTargetUser.save).toHaveBeenCalled();
-        expect(mockTargetUser.role).toBe("Leader");
+        expect(User.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: "targetUser123", role: "Participant" },
+          { $set: { role: "Leader" } },
+          expect.objectContaining({ new: true, runValidators: true })
+        );
         expect(statusMock).toHaveBeenCalledWith(200);
         expect(jsonMock).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -276,6 +283,34 @@ describe("UserRoleController", () => {
             message: expect.stringContaining("Leader"),
           })
         );
+      });
+
+      it("does not publish a role change if the authorized role is stale", async () => {
+        vi.mocked(User.findOneAndUpdate).mockResolvedValueOnce(null);
+        await UserRoleController.updateUserRole(
+          mockReq as unknown as Request,
+          mockRes as Response
+        );
+        expect(statusMock).toHaveBeenCalledWith(409);
+        expect(socketService.syncUserAuthorization).not.toHaveBeenCalled();
+        expect(socketService.emitUserUpdate).not.toHaveBeenCalled();
+        expect(CachePatterns.invalidateUserCache).not.toHaveBeenCalled();
+        expect(
+          AutoEmailNotificationService.sendRoleChangeNotification
+        ).not.toHaveBeenCalled();
+      });
+
+      it("does not change live permissions if the write fails", async () => {
+        vi.mocked(User.findOneAndUpdate).mockRejectedValueOnce(
+          new Error("Write failed")
+        );
+        await UserRoleController.updateUserRole(
+          mockReq as unknown as Request,
+          mockRes as Response
+        );
+        expect(statusMock).toHaveBeenCalledWith(500);
+        expect(socketService.syncUserAuthorization).not.toHaveBeenCalled();
+        expect(socketService.emitUserUpdate).not.toHaveBeenCalled();
       });
 
       it("should invalidate user cache after role change", async () => {
@@ -335,9 +370,11 @@ describe("UserRoleController", () => {
           "targetUser123",
           { role: "Leader", isActive: true },
         );
-        expect(mockTargetUser.save.mock.invocationCallOrder[0]).toBeLessThan(
+        expect(
+          vi.mocked(User.findOneAndUpdate).mock.invocationCallOrder[0]
+        ).toBeLessThan(
           vi.mocked(socketService.syncUserAuthorization).mock
-            .invocationCallOrder[0],
+            .invocationCallOrder[0]
         );
         expect(
           vi.mocked(socketService.syncUserAuthorization).mock

@@ -62,7 +62,7 @@ export function useEnhancedManagement(scope?: ManagementDirectoryScope) {
   const pageRoleStats = useRoleStats(users);
 
   // Backend-wide stats for the whole collection (all authenticated users can fetch)
-  const { stats: backendStats, loading: backendStatsLoading } =
+  const { stats: backendStats, loading: backendStatsLoading, refreshStats } =
     useCommunityStats();
 
   // Map backend stats shape to RoleStats for UI cards; fallback to page stats while loading
@@ -128,6 +128,9 @@ export function useEnhancedManagement(scope?: ManagementDirectoryScope) {
     currentFilters,
     onFiltersChange: handleFiltersChange,
     onPageChange: handlePageChange,
-    onRefresh: handleRefresh,
+    onRefresh: () => {
+      handleRefresh();
+      void refreshStats();
+    },
   };
 }

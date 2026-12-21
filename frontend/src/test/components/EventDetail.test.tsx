@@ -6,6 +6,16 @@ import { NotificationProvider } from "../../contexts/NotificationModalContext";
 import EventDetail from "../../pages/EventDetail";
 import { eventService } from "../../services/api";
 
+vi.mock("../../services/api/events.api", () => ({
+  eventsService: {
+    checkEventAccess: vi.fn().mockResolvedValue({
+      hasAccess: true,
+      requiresPurchase: false,
+      accessReason: "free",
+    }),
+  },
+}));
+
 vi.mock("../../services/api", () => ({
   eventService: {
     getEvent: vi.fn(),
@@ -35,70 +45,45 @@ describe("EventDetail Component", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
-  describe("Event Loading and Display", () => {
-    it("should load and display event details correctly", () => {
-      expect(true).toBe(true);
-    });
 
-    it("should show loading state initially", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should handle event loading error gracefully", () => {
-      expect(true).toBe(true);
-    });
+  it("shows a loading indicator and a recovery action when an event is missing", async () => {
+    vi.mocked(eventService.getEvent).mockRejectedValue(
+      new Error("404 not found")
+    );
+    render(
+      <TestWrapper>
+        <EventDetail />
+      </TestWrapper>
+    );
+    expect(
+      screen.getByTestId("loading-spinner-fullscreen")
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(/requested event could not be found/i)
+    ).toBeInTheDocument();
+    expect(eventService.getEvent).toHaveBeenCalledWith("e2");
+    expect(
+      screen.queryByTestId("loading-spinner-fullscreen")
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Browse Events" })).toBeEnabled();
   });
 
-  describe("User Registration Features", () => {
-    it("should allow user to sign up for a role", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should allow user to cancel their registration", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should disable sign up button when role is full", () => {
-      expect(true).toBe(true);
-    });
-  });
-
-  describe("Admin Management Features", () => {
-    it("should show management controls for admin users", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should remove user from role when admin clicks remove", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should handle drag and drop between roles", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should not show management controls for regular users", () => {
-      expect(true).toBe(true);
-    });
-  });
-
-  describe("Error Handling", () => {
-    it("should handle API errors during signup gracefully", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should handle network errors during management operations", () => {
-      expect(true).toBe(true);
-    });
-  });
-
-  describe("UI Interactions", () => {
-    it("should show user count for each role", () => {
-      expect(true).toBe(true);
-    });
-
-    it("should provide visual feedback during loading operations", () => {
-      expect(true).toBe(true);
-    });
+  it("offers a retry after an event request fails", async () => {
+    vi.mocked(eventService.getEvent).mockRejectedValue(
+      new Error("Network error")
+    );
+    render(
+      <TestWrapper>
+        <EventDetail />
+      </TestWrapper>
+    );
+    expect(
+      await screen.findByText(/unable to load event details/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Manage Sign-ups" })
+    ).not.toBeInTheDocument();
   });
 
   it("Email Participants editor preserves caret position and text order while typing", async () => {

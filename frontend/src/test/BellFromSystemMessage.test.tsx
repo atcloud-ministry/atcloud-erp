@@ -5,7 +5,8 @@ import {
   useNotifications,
 } from "../contexts/NotificationContext";
 import { NotificationProvider as NotificationModalProvider } from "../contexts/NotificationModalContext";
-import { AuthProvider } from "../contexts/AuthContext";
+import { AuthProvider, useAuth } from "../contexts/AuthContext";
+import { authService } from "../services/api";
 import { notificationService } from "../services/notificationService";
 import { systemMessageService } from "../services/systemMessageService";
 
@@ -66,20 +67,22 @@ vi.mock("../hooks/useSocket", () => {
   };
 });
 
+const profile = vi.hoisted(() => ({
+  id: "u1",
+  username: "tester",
+  firstName: "Test",
+  lastName: "User",
+  email: "test@example.com",
+  role: "Participant" as const,
+  isAtCloudLeader: false,
+  gender: "male" as const,
+}));
+
 // Mock API services used by AuthProvider and NotificationContext
 vi.mock("../services/api", () => {
   return {
     authService: {
-      getProfile: vi.fn().mockResolvedValue({
-        id: "u1",
-        username: "tester",
-        firstName: "Test",
-        lastName: "User",
-        email: "test@example.com",
-        role: "Member",
-        isAtCloudLeader: false,
-        gender: "male",
-      }),
+      getProfile: vi.fn(() => Promise.resolve({ ...profile })),
       login: vi.fn(),
       logout: vi.fn(),
       refreshToken: vi.fn(),
@@ -126,7 +129,17 @@ function renderNotifications() {
       </NotificationModalProvider>
     </AuthProvider>
   );
-  const { result } = renderHook(() => useNotifications(), { wrapper });
+  const { result } = renderHook(
+    () => {
+      const auth = useAuth();
+      return {
+        ...useNotifications(),
+        role: auth.currentUser?.role,
+        canCreateEvents: auth.canCreateEvents,
+      };
+    },
+    { wrapper }
+  );
   return result;
 }
 
@@ -190,6 +203,74 @@ describe("Bell notifications derived from system_message_update", () => {
         requestId: "64f100000000000000000001",
       });
     });
+  });
+
+  it("refreshes the signed-in user's permissions when a role change arrives", async () => {
+    localStorage.setItem("authToken", "test-token");
+    const result = renderNotifications();
+    await waitFor(() => expect(result.current.role).toBe("Participant"));
+    expect(result.current.canCreateEvents).toBe(false);
+    vi.mocked(authService.getProfile).mockResolvedValueOnce({
+      ...profile,
+      role: "Leader",
+    });
+    await act(async () => {
+      fakeSocketInstance.emit("system_message_update", {
+        event: "message_created",
+        data: {
+          message: {
+            id: "promotion",
+            type: "auth_level_change",
+            targetUserId: "u1",
+            title: "Authorization level updated",
+            content: "Your role has changed.",
+            createdAt: new Date().toISOString(),
+          },
+        },
+      });
+    });
+    await waitFor(() => expect(result.current.role).toBe("Leader"));
+    expect(result.current.canCreateEvents).toBe(true);
+  });
+
+  it("counts a replayed event reminder once and clears its bell when read", async () => {
+    localStorage.setItem("authToken", "test-token");
+    const result = renderNotifications();
+    await waitFor(() =>
+      expect(result.current.systemMessageUnreadReady).toBe(true)
+    );
+    const reminder = {
+      event: "message_created",
+      data: {
+        message: {
+          id: "reminder",
+          type: "update",
+          targetUserId: "u1",
+          title: "Event reminder",
+          content: "The workshop starts soon.",
+          createdAt: new Date().toISOString(),
+          metadata: { eventId: "e1" },
+        },
+      },
+    };
+    await act(async () => {
+      fakeSocketInstance.emit("system_message_update", reminder);
+      fakeSocketInstance.emit("system_message_update", reminder);
+    });
+    expect(result.current.allNotifications).toHaveLength(1);
+    expect(result.current.allNotifications[0]).toMatchObject({
+      type: "SYSTEM_MESSAGE",
+      eventId: "e1",
+      isRead: false,
+    });
+    expect(result.current.totalUnreadCount).toBe(1);
+    await act(async () => {
+      await result.current.markSystemMessageAsRead("reminder");
+    });
+    expect(systemMessageService.markAsRead).toHaveBeenCalledWith("reminder");
+    expect(result.current.systemMessages[0].isRead).toBe(true);
+    expect(result.current.allNotifications[0].isRead).toBe(true);
+    expect(result.current.totalUnreadCount).toBe(0);
   });
 
   it("applies the authoritative System Messages unread socket count", async () => {

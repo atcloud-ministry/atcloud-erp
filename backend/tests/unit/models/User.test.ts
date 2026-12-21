@@ -257,6 +257,38 @@ describe("User Model", () => {
         expect(user.employmentStatus).toBeUndefined();
       });
 
+      it("accepts stored empty optional fields on legacy records", async () => {
+        const legacy = User.hydrate({
+          ...userData,
+          company: "",
+          occupation: "",
+        });
+        await expect(legacy.validate()).resolves.toBeUndefined();
+        expect(legacy.company).toBe("");
+        expect(legacy.occupation).toBe("");
+      });
+
+      it("still requires a company for employed users with stored blank text", () => {
+        const employed = User.hydrate({
+          ...userData,
+          ...completeProfile,
+          company: "",
+        });
+        expect(employed.validateSync()?.errors.company.kind).toBe("required");
+      });
+
+      it("still rejects multiline and oversized stored professional text", () => {
+        const legacy = User.hydrate({
+          ...userData,
+          company: "First\nSecond",
+          occupation: "x".repeat(101),
+        });
+        expect(legacy.validateSync()?.errors).toMatchObject({
+          company: expect.anything(),
+          occupation: expect.anything(),
+        });
+      });
+
       it("stores birthYear using the BSON Int32 schema type", () => {
         expect(User.schema.path("birthYear").instance).toBe("Int32");
         expect(User.schema.path("birthYear").options.select).toBe(false);

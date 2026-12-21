@@ -226,12 +226,15 @@ describe("G1 accessible controls", () => {
     await user.type(url, "javascript:alert(1)");
 
     expect(url).toHaveAttribute("aria-invalid", "true");
-    expect(url).toHaveAccessibleDescription(
-      "Links must use a valid http:// or https:// address.",
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Links must use a valid http:// or https:// address.",
-    );
+    const feedback = screen.getByRole("alert");
+    expect(feedback).toHaveTextContent(/valid web address/i);
+    expect(url).toHaveAccessibleDescription(feedback.textContent ?? "");
+
+    await user.clear(url);
+    await user.type(url, "www.example.com");
+    expect(url).toHaveAttribute("aria-invalid", "false");
+    expect(url).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("textbox", { name: "URL" })).not.toBeInTheDocument();

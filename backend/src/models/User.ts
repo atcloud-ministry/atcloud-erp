@@ -303,14 +303,15 @@ const userSchema: Schema = new Schema(
       },
     },
 
-    // Professional Information
+    // Hydration skips setters, so optional legacy fields may still contain "".
+    // The separate required validator enforces company for employed users.
     occupation: {
       type: String,
       set: (value: unknown) =>
         typeof value === "string" ? normalizeNullableDisplayText(value) : value,
       validate: {
         validator: (value: string | null | undefined) =>
-          value == null || isValidDisplayText(value),
+          value == null || isValidDisplayText(value, 0),
         message: "Occupation cannot exceed 100 characters and must be on one line",
       },
     },
@@ -329,7 +330,7 @@ const userSchema: Schema = new Schema(
       ],
       validate: {
         validator: (value: string | null | undefined) =>
-          value == null || isValidDisplayText(value),
+          value == null || isValidDisplayText(value, 0),
         message: "Company cannot exceed 100 characters and must be on one line",
       },
     },

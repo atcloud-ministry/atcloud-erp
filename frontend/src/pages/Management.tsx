@@ -30,6 +30,7 @@ export default function Management({ scope }: ManagementProps = {}) {
     // Search and filtering
     onFiltersChange,
     onPageChange: handleEnhancedPageChange,
+    onRefresh,
   } = useEnhancedManagement(scope);
 
   // Original management hook provides action handling
@@ -47,7 +48,7 @@ export default function Management({ scope }: ManagementProps = {}) {
     isProcessing,
     handleConfirmAction,
     handleCancelConfirmation,
-  } = useManagement(isAdminView ? enhancedUsers : []);
+  } = useManagement(isAdminView ? enhancedUsers : [], onRefresh);
 
   // Use enhanced data when available, fallback to original
   const users = enhancedUsers;

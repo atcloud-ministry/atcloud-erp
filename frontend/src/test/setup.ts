@@ -102,4 +102,8 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  // The suite shares one jsdom worker. A synchronous animation frame stub,
+  // for example, can move focus and close another test's menu immediately.
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });

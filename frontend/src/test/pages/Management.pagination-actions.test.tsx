@@ -1,262 +1,175 @@
-/**
- * Test suite for Management page pagination and filtering bug fix
- *
- * BUG FIXED: Actions (promote/demote/delete) were not working on paginated/filtered users
- * ROOT CAUSE: useManagement hook was using its own internal users array instead of
- * the filtered/paginated users from useEnhancedManagement
- *
- * This test ensures that user actions work correctly across:
- * - Multiple pages (page 1, 2, 3+)
- * - Filtered results
- * - Combined pagination + filtering scenarios
- */
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import Management from "../../pages/Management";
 
-import { describe, test, expect } from "vitest";
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  stats: vi.fn(),
+  updateRole: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}));
 
-// These tests verify the core fix: useManagement now accepts providedUsers parameter
-// and uses it instead of fetching its own internal array
+vi.mock("../../hooks/useAuth", () => ({
+  useAuth: () => ({ currentUser: { id: "admin", role: "Super Admin" } }),
+}));
+vi.mock("../../hooks/useSocket", () => ({ useSocket: vi.fn() }));
+vi.mock("../../services/socketService", () => ({
+  socketService: { on: vi.fn(() => () => undefined) },
+}));
+vi.mock("../../contexts/NotificationModalContext", () => ({
+  useToastReplacement: () => mocks,
+}));
+vi.mock("../../services/api", () => ({
+  adminUsersService: { list: mocks.list },
+  userService: {
+    getCommunityStats: mocks.stats,
+    updateUserRole: mocks.updateRole,
+  },
+}));
 
-describe("Management Page - Pagination & Filtering Actions Bug Fix", () => {
-  describe("Root Cause Fix Verification", () => {
-    test("useManagement should accept and use providedUsers parameter", () => {
-      // This is the core fix - useManagement now accepts external users array
-      // instead of maintaining its own separate array
+function directoryPage(page: number, role = "Participant") {
+  const firstName = page === 1 ? "Sam" : "Sandy";
+  return {
+    users: [
+      {
+        id: `user-${page}`,
+        firstName,
+        lastName: "Lee",
+        username: firstName.toLowerCase(),
+        email: `${firstName}@example.com`,
+        role,
+        isActive: true,
+        isAtCloudLeader: false,
+      },
+    ],
+    pagination: {
+      currentPage: page,
+      totalPages: 2,
+      totalUsers: 2,
+      hasNext: page === 1,
+      hasPrev: page === 2,
+    },
+  };
+}
 
-      // Mock user array that would come from useEnhancedManagement
-      const providedUsers = [
-        {
-          id: "user1",
-          username: "user1",
-          email: "user1@example.com",
-          firstName: "User",
-          lastName: "1",
-          role: "Participant" as const,
-        },
-        {
-          id: "user2",
-          username: "user2",
-          email: "user2@example.com",
-          firstName: "User",
-          lastName: "2",
-          role: "Leader" as const,
-        },
-      ];
+function renderManagement() {
+  render(
+    <MemoryRouter>
+      <Management scope="admin" />
+    </MemoryRouter>,
+  );
+}
 
-      // Before the fix: useManagement would fetch its own users internally
-      // After the fix: useManagement(providedUsers) uses the provided array
+async function openRoleConfirmation(name: string, action: string) {
+  // Both mobile cards and the desktop table mount in jsdom.
+  const table = within(await screen.findByRole("table"));
+  fireEvent.click(
+    await table.findByRole("button", { name: `Actions for ${name}` }),
+  );
+  fireEvent.click(table.getByRole("menuitem", { name: action }));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent(name);
+  return within(dialog).getByRole("button", { name: action });
+}
 
-      // The fix ensures handlers search the correct array:
-      // const user = users.find((u) => u.id === userId);
-      // where `users = providedUsers || internalUsers`
-
-      expect(providedUsers).toHaveLength(2);
-      expect(providedUsers[0].id).toBe("user1");
-      expect(providedUsers[1].id).toBe("user2");
-    });
-
-    test("Management component should pass enhancedUsers to useManagement", () => {
-      // Management.tsx fix:
-      // const { users: enhancedUsers } = useEnhancedManagement();
-      // const { getActionsForUser } = useManagement(enhancedUsers);
-
-      // This ensures action handlers search the same array that's being displayed
-      expect(true).toBe(true);
-    });
+describe("Management role changes", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.list.mockImplementation(async ({ page }) => directoryPage(page));
+    mocks.stats.mockResolvedValue(null);
   });
 
-  describe("Bug Scenario Documentation", () => {
-    test("documents the original bug - actions failed on page 2+", () => {
-      // Original bug flow:
-      // 1. User navigates to page 2 of Management
-      // 2. useEnhancedManagement fetches page 2 users (users 21-40)
-      // 3. Table displays these 20 users correctly
-      // 4. User clicks Actions dropdown for user 21
-      // 5. Dropdown opens (because user 21 exists in displayed array)
-      // 6. User clicks "Promote to Guest Expert"
-      // 7. handlePromoteUser searches internal users array (page 1, users 1-20)
-      // 8. users.find() returns undefined (user 21 not in page 1 array)
-      // 9. if (user) check prevents action - SILENT FAILURE
-
-      const displayedUsersPage2 = ["user21", "user22", "user23"];
-      const internalUsersPage1 = ["user1", "user2", "user3"];
-
-      // Bug: searching wrong array
-      const userFromInternalArray = internalUsersPage1.find(
-        (id) => id === "user21"
-      );
-      expect(userFromInternalArray).toBeUndefined(); // This caused the bug
-
-      // Fix: search displayed array
-      const userFromDisplayedArray = displayedUsersPage2.find(
-        (id) => id === "user21"
-      );
-      expect(userFromDisplayedArray).toBe("user21"); // This is correct
+  it("waits for the promotion and refreshes the same filtered page without a socket event", async () => {
+    let finish!: () => void;
+    mocks.updateRole.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderManagement();
+    await screen.findByRole("table");
+    fireEvent.change(screen.getByRole("textbox", { name: "Search users" }), {
+      target: { value: "Lee" },
     });
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "Lee", page: 1 }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    const confirm = await openRoleConfirmation(
+      "Sandy Lee",
+      "Promote to Leader",
+    );
+    fireEvent.click(confirm);
 
-    test("documents bug with filtering - inconsistent behavior", () => {
-      // Original bug with filtering:
-      // 1. All users page shows users 1-20 (mixed roles)
-      // 2. User applies "Leader" filter
-      // 3. useEnhancedManagement fetches filtered users: [user3, user7, user15, ...]
-      // 4. Table displays these 7 leaders
-      // 5. User clicks action on leader "user15"
-      // 6. handlePromoteUser searches internal unfiltered array (users 1-20)
-      // 7. users.find() DOES find user15 (because it's in first page)
-      // 8. Action works! (false positive - appears to work)
-      // 9. User clicks action on "user42" (leader from page 3)
-      // 10. users.find() returns undefined - FAILS
+    expect(mocks.updateRole).toHaveBeenCalledWith("user-2", "Leader");
+    expect(confirm).toBeDisabled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.error).not.toHaveBeenCalled();
+    mocks.list.mockResolvedValueOnce(directoryPage(2, "Leader"));
+    finish();
 
-      const internalUnfilteredUsers = ["user1", "user2", "user3", "user15"];
-
-      // Some actions would work (false positive)
-      expect(internalUnfilteredUsers.find((id) => id === "user15")).toBe(
-        "user15"
-      );
-
-      // Others would fail (the actual bug)
-      expect(
-        internalUnfilteredUsers.find((id) => id === "user42")
-      ).toBeUndefined();
-    });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(
+      await within(screen.getByRole("table")).findByText("Leader"),
+    ).toBeInTheDocument();
+    expect(mocks.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: "Lee", page: 2 }),
+    );
+    expect(mocks.stats).toHaveBeenCalledTimes(2);
+    expect(mocks.updateRole).toHaveBeenCalledOnce();
+    expect(mocks.success).toHaveBeenCalledOnce();
+    expect(mocks.error).not.toHaveBeenCalled();
   });
 
-  describe("Fix Implementation", () => {
-    test("useManagement.ts fix - providedUsers parameter", () => {
-      // File: frontend/src/hooks/useManagement.ts
-      //
-      // export function useManagement(providedUsers?: User[]) {
-      //   const { data } = useUsers(); // internal fetch (fallback)
-      //   const internalUsers = data?.users || [];
-      //
-      //   // KEY FIX: Use provided users if available
-      //   const users = providedUsers || internalUsers;
-      //
-      //   const handlePromoteUser = (userId: string, targetRole: string) => {
-      //     // Now searches correct array
-      //     const user = users.find((u) => u.id === userId);
-      //     if (!user) return;
-      //     // ... rest of handler
-      //   };
-      // }
-
-      expect(true).toBe(true);
-    });
-
-    test("Management.tsx fix - pass enhancedUsers to hook", () => {
-      // File: frontend/src/pages/Management.tsx
-      //
-      // function Management() {
-      //   // Get filtered/paginated users
-      //   const { users: enhancedUsers } = useEnhancedManagement();
-      //
-      //   // KEY FIX: Pass them to useManagement
-      //   const { getActionsForUser, ... } = useManagement(enhancedUsers);
-      //
-      //   // Now actions search the same array that's displayed
-      // }
-
-      expect(true).toBe(true);
-    });
+  it("shows only the failure and retains the original participant after a rejected promotion", async () => {
+    mocks.updateRole.mockRejectedValueOnce(
+      new Error("Failed to update user role."),
+    );
+    renderManagement();
+    fireEvent.click(
+      await openRoleConfirmation("Sam Lee", "Promote to Guest Expert"),
+    );
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce());
+    expect(mocks.updateRole).toHaveBeenCalledWith("user-1", "Guest Expert");
+    expect(mocks.error).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ title: "Promotion Failed" }),
+    );
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.list).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("table")).getByText("Participant"),
+    ).toBeInTheDocument();
   });
 
-  describe("Regression Prevention", () => {
-    test("ensures user lookup uses correct array in all scenarios", () => {
-      // Test scenario: Page 2, user 21
-      const enhancedUsersPage2 = [
-        { id: "user21", username: "user21" },
-        { id: "user22", username: "user22" },
-      ];
+  it("does not send a cancelled demotion and sends the confirmed change once", async () => {
+    mocks.list.mockResolvedValueOnce(directoryPage(1, "Leader"));
+    renderManagement();
+    await openRoleConfirmation("Sam Lee", "Demote to Participant");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mocks.updateRole).not.toHaveBeenCalled();
 
-      // Simulate handler with fix
-      const simulateAction = (
-        userId: string,
-        usersArray: typeof enhancedUsersPage2
-      ) => {
-        const user = usersArray.find((u) => u.id === userId);
-        return user ? `Action on ${user.username}` : undefined;
-      };
-
-      // Should find user 21 in page 2 array
-      const result = simulateAction("user21", enhancedUsersPage2);
-      expect(result).toBe("Action on user21");
-    });
-
-    test("ensures filtering doesn't break action lookups", () => {
-      // Test scenario: Filtered leaders from multiple pages
-      const filteredLeaders = [
-        { id: "user3", username: "user3", role: "Leader" },
-        { id: "user27", username: "user27", role: "Leader" },
-        { id: "user42", username: "user42", role: "Leader" },
-      ];
-
-      // Simulate handler with fix
-      const simulateAction = (
-        userId: string,
-        usersArray: typeof filteredLeaders
-      ) => {
-        const user = usersArray.find((u) => u.id === userId);
-        return user ? `Action on ${user.username}` : undefined;
-      };
-
-      // Should work for all filtered users regardless of original page
-      expect(simulateAction("user3", filteredLeaders)).toBe("Action on user3");
-      expect(simulateAction("user27", filteredLeaders)).toBe(
-        "Action on user27"
-      );
-      expect(simulateAction("user42", filteredLeaders)).toBe(
-        "Action on user42"
-      );
-    });
-
-    test("ensures backward compatibility - works without providedUsers", () => {
-      // useManagement(providedUsers?: User[]) parameter is optional
-      // If not provided, falls back to internal fetch
-
-      const internalUsers = [
-        { id: "user1", username: "user1" },
-        { id: "user2", username: "user2" },
-      ];
-
-      // Simulate: const users = providedUsers || internalUsers;
-      const providedUsers = undefined;
-      const users = providedUsers || internalUsers;
-
-      expect(users).toEqual(internalUsers);
-      expect(users.length).toBe(2);
-    });
-  });
-
-  describe("Code Pattern Verification", () => {
-    test("verifies the fix pattern is correctly implemented", () => {
-      // Pattern verification:
-      // 1. useManagement accepts optional providedUsers parameter
-      // 2. Uses providedUsers if available, falls back to internal fetch
-      // 3. Management component passes enhancedUsers from useEnhancedManagement
-      // 4. Action handlers search the correct users array
-
-      // Mock the fix pattern
-      const mockUseManagement = (providedUsers?: Array<{ id: string }>) => {
-        const internalUsers = [{ id: "internal1" }, { id: "internal2" }];
-        const users = providedUsers || internalUsers;
-
-        return {
-          handleAction: (userId: string) => {
-            const user = users.find((u) => u.id === userId);
-            return user ? `Found: ${user.id}` : "Not found";
-          },
-        };
-      };
-
-      // Test with provided users (page 2 scenario)
-      const page2Users = [{ id: "user21" }, { id: "user22" }];
-      const hookWithProvided = mockUseManagement(page2Users);
-      expect(hookWithProvided.handleAction("user21")).toBe("Found: user21");
-
-      // Test without provided users (backward compatibility)
-      const hookWithoutProvided = mockUseManagement();
-      expect(hookWithoutProvided.handleAction("internal1")).toBe(
-        "Found: internal1"
-      );
-    });
+    fireEvent.click(
+      await openRoleConfirmation("Sam Lee", "Demote to Participant"),
+    );
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledOnce());
+    expect(mocks.updateRole).toHaveBeenCalledOnce();
+    expect(mocks.updateRole).toHaveBeenCalledWith("user-1", "Participant");
+    expect(
+      await within(screen.getByRole("table")).findByText("Participant"),
+    ).toBeInTheDocument();
   });
 });

@@ -177,13 +177,17 @@ export class RoleUtils {
       return true;
     }
 
-    // Administrator can promote to Leader or Participant, but not to Administrator or Super Admin
+    // Administrators may only change roles within the levels they manage.
     if (this.hasRole(promoterRole, ROLES.ADMINISTRATOR)) {
-      return this.hasAnyRole(targetRole, [
+      const managedRoles: UserRole[] = [
         ROLES.LEADER,
         ROLES.GUEST_EXPERT,
         ROLES.PARTICIPANT,
-      ]);
+      ];
+      return (
+        this.hasAnyRole(currentRole, managedRoles) &&
+        this.hasAnyRole(targetRole, managedRoles)
+      );
     }
 
     // Leaders cannot promote users
