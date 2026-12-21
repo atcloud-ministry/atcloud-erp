@@ -4,17 +4,7 @@
 //   const res = await apiFetch('/audit-logs?param=1');
 //   const data = await res.json();
 
-interface ImportMetaEnvLike {
-  VITE_API_URL?: string;
-  [key: string]: string | undefined;
-}
-
-// Narrow typing for import.meta.env (Vite provides typings if using vite/client but keep local fallback)
-const env: ImportMetaEnvLike =
-  (typeof import.meta !== "undefined" &&
-    (import.meta as unknown as { env?: ImportMetaEnvLike }).env) ||
-  {};
-const raw = env.VITE_API_URL;
+const raw = import.meta.env.VITE_API_URL;
 
 // Normalize base (can be undefined in dev). Examples accepted:
 //   atcloud-backend.onrender.com

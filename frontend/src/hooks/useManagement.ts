@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo } from "react";
-import { useToastReplacement } from "../contexts/NotificationModalContext";
 import type { SystemAuthorizationLevel, User } from "../types/management";
 import { useRoleStats } from "./useRoleStats";
 import { useCommunityStats } from "./useUsersApi";
@@ -50,22 +49,23 @@ interface ConfirmationAction {
   deletionImpact?: DeletionImpact;
 }
 
-export function useManagement(providedUsers?: User[]) {
+export function useManagement(providedUsers?: User[], onUserChanged?: () => void) {
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [confirmationAction, setConfirmationAction] =
     useState<ConfirmationAction | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Get current user and notification context
   const { currentUser } = useAuth();
-  const notification = useToastReplacement();
 
   // Get actual current user role from auth context
   const currentUserRole: SystemAuthorizationLevel =
     currentUser?.role || "Participant";
 
   // Use existing hooks for user data management
-  const userData = useUserData({ enabled: providedUsers === undefined });
+  const userData = useUserData({
+    enabled: providedUsers === undefined,
+    onUserChanged,
+  });
   const {
     users: internalUsers,
     promoteUser,
@@ -288,93 +288,29 @@ Deletion Impact Analysis:
   };
 
   const handleConfirmAction = async () => {
-    if (!confirmationAction) return;
+    if (!confirmationAction || isProcessing) return;
 
     setIsProcessing(true);
-
+    const { user, newRole, type } = confirmationAction;
+    // useUserData owns the success and failure notifications.
     try {
-      // Simulate processing delay for better UX
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-
-      const { user } = confirmationAction;
-      const fullName = `${user.firstName} ${user.lastName}`;
-
-      switch (confirmationAction.type) {
+      switch (type) {
         case "promote":
-          if (confirmationAction.newRole) {
-            promoteUser(confirmationAction.user.id, confirmationAction.newRole);
-
-            notification.success(
-              `${fullName} has been successfully promoted to ${confirmationAction.newRole}!`,
-              {
-                title: "User Promoted",
-                autoCloseDelay: 4000,
-              },
-            );
-          }
+          if (newRole) await promoteUser(user.id, newRole);
           break;
         case "demote":
-          if (confirmationAction.newRole) {
-            demoteUser(confirmationAction.user.id, confirmationAction.newRole);
-
-            notification.success(
-              `${fullName} has been demoted to ${confirmationAction.newRole}.`,
-              {
-                title: "User Demoted",
-                autoCloseDelay: 4000,
-              },
-            );
-          }
+          if (newRole) await demoteUser(user.id, newRole);
           break;
         case "delete":
-          deleteUser(confirmationAction.user.id);
-          notification.success(
-            `${fullName} has been permanently deleted from the system.`,
-            {
-              title: "User Deleted",
-              autoCloseDelay: 5000,
-            },
-          );
+          await deleteUser(user.id);
           break;
         case "deactivate":
-          deactivateUser(confirmationAction.user.id);
-          notification.success(
-            `${fullName} has been deactivated and can no longer log in.`,
-            {
-              title: "User Deactivated",
-              autoCloseDelay: 4000,
-            },
-          );
+          await deactivateUser(user.id);
           break;
         case "reactivate":
-          reactivateUser(confirmationAction.user.id);
-          notification.success(
-            `${fullName} has been reactivated and can now log in.`,
-            {
-              title: "User Reactivated",
-              autoCloseDelay: 4000,
-            },
-          );
+          await reactivateUser(user.id);
           break;
       }
-    } catch (error) {
-      console.error("Management action failed:", error);
-      notification.error(
-        "The management action could not be completed. Please check your permissions and try again.",
-        {
-          title: "Action Failed",
-          autoCloseDelay: 5000,
-          actionButton: {
-            text: "Retry",
-            onClick: () => {
-              if (confirmationAction) {
-                handleConfirmAction();
-              }
-            },
-            variant: "primary",
-          },
-        },
-      );
     } finally {
       setIsProcessing(false);
       setConfirmationAction(null);

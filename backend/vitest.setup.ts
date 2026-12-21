@@ -3,6 +3,8 @@
 // If future consolidation desired, those can be merged here; for now we keep non-breaking.
 import mongoose from "mongoose";
 import http from "http";
+import { Server } from "node:net";
+import supertest from "supertest";
 
 // Disable HTTP proxies for supertest/local requests
 // Prevents "Parse Error: Expected HTTP/" when proxy env vars are set
@@ -18,7 +20,22 @@ for (const key of [
   delete (process.env as any)[key];
 }
 // Explicitly disable proxying local addresses
-process.env.NO_PROXY = "localhost,127.0.0.1,::1";
+process.env.NO_PROXY = "localhost,127.0.0.1,::1,[::1]";
+
+// On macOS, an IPv4 loopback listener can share a port with a wildcard
+// IPv6 server. Supertest always dials 127.0.0.1, which can then reach the
+// wrong process. Use the matching loopback only for IPv6 wildcard servers.
+if (process.platform === "darwin") {
+  const serverAddress = supertest.Test.prototype.serverAddress;
+  supertest.Test.prototype.serverAddress = function (app, path) {
+    const url = serverAddress.call(this, app, path);
+    const address = app instanceof Server ? app.address() : null;
+    if (address && typeof address !== "string" && address.address === "::") {
+      return url.replace("://127.0.0.1:", "://[::1]:");
+    }
+    return url;
+  };
+}
 
 // Configure Node's global HTTP agent to prevent connection pool issues
 // that cause "Parse Error: Expected HTTP/" in rapid test execution

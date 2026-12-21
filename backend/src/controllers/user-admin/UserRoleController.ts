@@ -43,9 +43,9 @@ export default class UserRoleController {
         return;
       }
 
-      const targetUser = await User.findById(id);
+      const currentUser = await User.findById(id, "role");
 
-      if (!targetUser) {
+      if (!currentUser) {
         res.status(404).json({
           success: false,
           message: "User not found.",
@@ -54,9 +54,10 @@ export default class UserRoleController {
       }
 
       // Check if role change is allowed
+      const oldRole = currentUser.role;
       const canPromote = RoleUtils.canPromoteUser(
         req.user.role,
-        targetUser.role,
+        oldRole,
         role
       );
 
@@ -68,12 +69,24 @@ export default class UserRoleController {
         return;
       }
 
-      // Store the old role before updating
-      const oldRole = targetUser.role;
-
-      // Update role
-      targetUser.role = role;
-      await targetUser.save();
+      // Validate only the role. Historical profiles may not meet today's
+      // registration rules. Match the role we authorized to avoid a stale write.
+      const targetUser = await User.findOneAndUpdate(
+        { _id: id, role: oldRole },
+        { $set: { role } },
+        {
+          new: true,
+          runValidators: true,
+          projection: "username email firstName lastName role isActive",
+        }
+      );
+      if (!targetUser) {
+        res.status(409).json({
+          success: false,
+          message: "User changed. Refresh the user list and try again.",
+        });
+        return;
+      }
 
       // Apply the persisted role before cache/email work can delay revocation.
       socketService.syncUserAuthorization(String(targetUser._id), {
@@ -144,7 +157,7 @@ export default class UserRoleController {
 
       res.status(200).json({
         success: true,
-        message: `User role updated to ${role} successfully! Notifications sent.`,
+        message: `User role updated to ${role} successfully!`,
         data: {
           user: {
             id: targetUser._id,

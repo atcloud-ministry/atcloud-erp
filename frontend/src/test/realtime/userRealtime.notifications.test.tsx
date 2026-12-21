@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import EventDetail from "../../pages/EventDetail";
 
@@ -103,11 +103,7 @@ describe("EventDetail realtime user invalidations", () => {
       </MemoryRouter>
     );
 
-    // Wait for initial event to load
-    await waitFor(() => {
-      // Once loaded, sending updates should be handled
-      expect(true).toBe(true);
-    });
+    await screen.findAllByText(baseEvent.title);
 
     socketTest.emit({
       eventId: "e1",

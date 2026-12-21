@@ -33,7 +33,9 @@ const toManagementUser = (user: AdminUserDTO): User => ({
 export const useUserData = (options?: {
   suppressErrors?: boolean;
   enabled?: boolean;
+  onUserChanged?: () => void;
 }) => {
+  const onUserChanged = options?.onUserChanged;
   const {
     users: apiUsers,
     loading,
@@ -74,9 +76,11 @@ export const useUserData = (options?: {
         notification.error("Failed to promote user. Please try again.", {
           title: "Promotion Failed",
         });
+        return;
       }
+      onUserChanged?.();
     },
-    [notification]
+    [notification, onUserChanged]
   );
 
   const demoteUser = useCallback(
@@ -102,9 +106,11 @@ export const useUserData = (options?: {
         notification.error("Failed to change user role. Please try again.", {
           title: "Role Change Failed",
         });
+        return;
       }
+      onUserChanged?.();
     },
-    [notification]
+    [notification, onUserChanged]
   );
 
   const deleteUser = useCallback(
@@ -136,9 +142,11 @@ export const useUserData = (options?: {
             },
           }
         );
+        return;
       }
+      onUserChanged?.();
     },
-    [notification]
+    [notification, onUserChanged]
   );
 
   const deactivateUser = useCallback(
@@ -171,9 +179,11 @@ export const useUserData = (options?: {
             },
           }
         );
+        return;
       }
+      onUserChanged?.();
     },
-    [notification]
+    [notification, onUserChanged]
   );
 
   const reactivateUser = useCallback(
@@ -206,9 +216,11 @@ export const useUserData = (options?: {
             },
           }
         );
+        return;
       }
+      onUserChanged?.();
     },
-    [notification]
+    [notification, onUserChanged]
   );
 
   return {

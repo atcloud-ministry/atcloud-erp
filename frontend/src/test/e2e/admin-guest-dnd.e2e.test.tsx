@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import EventDetail from "../../pages/EventDetail";
+import guestApi from "../../services/guestApi";
 
 // Mock extracted EventDetail components (except EventRolesSection and EventModals which contain guest UI and modals)
 vi.mock("../../components/EventDetail/WorkshopGroupsSection", () => ({
@@ -196,7 +197,13 @@ describe("E2E: Admin guest drag-and-drop", () => {
       "r2"
     );
 
-    // Simulate realtime confirmation specifically for guest_moved
+    // The socket invalidation must fetch and render the viewer's latest roster.
+    vi.mocked(guestApi.getEventGuests).mockResolvedValueOnce({
+      guests: [
+        { id: "g1", roleId: "r2", fullName: "Alpha Guest" },
+        { id: "g2", roleId: "r2", fullName: "Beta Guest" },
+      ],
+    });
     socketTest.emit({
       eventId: "e1",
       updateType: "guest_moved",
@@ -210,8 +217,9 @@ describe("E2E: Admin guest drag-and-drop", () => {
       timestamp: new Date().toISOString(),
     });
 
-    // No assertion needed for visual movement here since API call already validated;
-    // this ensures the client can safely receive the new event without errors.
-    expect(true).toBe(true);
+    const destination = await screen.findByTestId("admin-guests-r2");
+    expect(await within(destination).findByText("Alpha Guest")).toBeInTheDocument();
+    expect(within(destination).getByText("Beta Guest")).toBeInTheDocument();
+    expect(within(adminListR1).queryByText("Alpha Guest")).not.toBeInTheDocument();
   });
 });

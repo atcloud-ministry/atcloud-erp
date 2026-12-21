@@ -67,16 +67,26 @@ test("both participants receive every Help lifecycle update away from Community"
     return (await response.json()).data.request;
   }
 
+  const helpBadge = "Help Requests, 1 requests with updates or actions needed";
+  const communityGroup = (page: Page) =>
+    page.getByRole("button", { name: /^Alumni Community/ });
+  const helpLink = (page: Page, name: string) =>
+    page.getByRole("navigation", { name: "Primary navigation" })
+      .getByRole("link", { name, exact: true });
+
   async function expectUpdate(page: Page, id: string, revision: number) {
     // A socket frame is required so the periodic recovery check cannot mask a
     // broken notification delivery path.
     await expect.poll(() => frames.get(page)!.some((frame) =>
       frame.includes(id) && frame.includes(`"requestRevision":${revision},`),
     ), { timeout: 8_000 }).toBe(true);
-    await expect(page.getByRole("link", {
-      name: "Alumni Community, 1 help requests with updates or actions needed",
-      exact: true,
-    })).toBeVisible({ timeout: 8_000 });
+    // The sidebar shows the count on the collapsed group or its expanded child.
+    const community = communityGroup(page);
+    const expanded = await community.getAttribute("aria-expanded") === "true";
+    const badge = expanded
+      ? helpLink(page, helpBadge)
+      : page.getByRole("button", { name: "Alumni Community, 1 help request updates and unread chat messages", exact: true });
+    await expect(badge).toBeVisible({ timeout: 8_000 });
     const systemNotice = page.getByRole("dialog", { name: "System Message", exact: true });
     if (await systemNotice.isVisible()) {
       await systemNotice.getByRole("button", { name: "OK", exact: true }).click();
@@ -84,8 +94,11 @@ test("both participants receive every Help lifecycle update away from Community"
   }
 
   async function readInUi(page: Page, expectedStatus: string, returnHome = true) {
-    await page.getByRole("link", { name: /^Alumni Community/ }).click();
-    await page.getByRole("link", { name: /^Help Requests(?:,|$)/ }).click();
+    const community = communityGroup(page);
+    if (await community.getAttribute("aria-expanded") === "false") {
+      await community.click();
+    }
+    await helpLink(page, helpBadge).click();
     await expect(page.getByText("New update", { exact: true })).toBeVisible();
     const readPromise = page.waitForResponse((response) =>
       /\/api\/alumni-help-requests\/[a-f\d]{24}\/read$/.test(response.url()) &&
@@ -182,7 +195,7 @@ test("both participants receive every Help lifecycle update away from Community"
       await modal.getByRole("button", { name: "Later", exact: true }).click();
     }
     await readInUi(requester, "Closed", false);
-    await expect(requester.getByRole("link", { name: "Alumni Community", exact: true })).toBeVisible();
+    await expect(helpLink(requester, "Help Requests")).toBeVisible();
     await expect(
       requester.getByText("Confirmed result and closed the request", {
         exact: true,
